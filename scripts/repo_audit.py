@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -249,18 +251,33 @@ def external_links(files: list[Path]) -> dict[str, list[str]]:
     return found
 
 
+RETRY_PAUSE_SECONDS = 5
+
+
+def fetch_status(url: str) -> int | str:
+    """The HTTP status for url, or a description of why it could not be reached."""
+    request = urllib.request.Request(url, headers={"User-Agent": "repo-audit/1.0"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as res:  # nosec B310  # documentation links
+            return res.status
+    except urllib.error.HTTPError as exc:
+        exc.close()  # Python 3.14 warns about an error response left open
+        return exc.code
+    except (urllib.error.URLError, TimeoutError) as exc:
+        return f"unreachable ({exc})"
+
+
 def check_external(urls: dict[str, list[str]]) -> tuple[list[str], list[str]]:
     errors, warnings = [], []
     for url, where in sorted(urls.items()):
-        request = urllib.request.Request(url, headers={"User-Agent": "repo-audit/1.0"})
-        try:
-            with urllib.request.urlopen(request, timeout=20) as res:  # nosec B310  # documentation links
-                status = res.status
-        except urllib.error.HTTPError as exc:
-            status = exc.code
-            exc.close()  # Python 3.14 warns about an error response left open
-        except (urllib.error.URLError, TimeoutError) as exc:
-            warnings.append(f"{url} unreachable ({exc}) in {where[0]}")
+        status = fetch_status(url)
+        # A timeout or a 5xx is often a flaky host rather than a dead link, so it
+        # gets one more try before it counts. A 404 or 410 is not retried.
+        if isinstance(status, str) or status >= 500:
+            time.sleep(RETRY_PAUSE_SECONDS)
+            status = fetch_status(url)
+        if isinstance(status, str):
+            warnings.append(f"{url} {status} in {where[0]}")
             continue
         if status in (401, 403, 429):
             warnings.append(f"{url} answered {status} (sites often block scripts) in {where[0]}")
@@ -283,10 +300,17 @@ def main(argv: list[str]) -> int:
     if "--external" in argv:
         errors, warnings = check_external(external_links(files))
         problems += errors
+    # In GitHub Actions, also print each finding as an annotation: a job log needs
+    # a GitHub sign-in to read, but annotations show on the run's page for anyone.
+    annotate = os.environ.get("GITHUB_ACTIONS") == "true"
     for p in problems:
         print(f"✗ {p}")
+        if annotate:
+            print(f"::error title=repo audit::{p}")
     for w in warnings:
         print(f"! {w}")
+        if annotate:
+            print(f"::warning title=repo audit::{w}")
     print(f"audited {len(files)} files: {len(problems)} problem(s), {len(warnings)} warning(s)")
     return 1 if problems else 0
 

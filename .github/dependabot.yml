@@ -9,6 +9,8 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
@@ -16,11 +18,34 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    cooldown:
+      default-days: 7
   - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly
+    groups:
+      docker-minor-and-patch:
+        update-types: ["minor", "patch"]
+    cooldown:
+      default-days: 7
   - package-ecosystem: terraform
     directory: "/infra/terraform/aws-eks"
     schedule:
       interval: weekly
+    groups:
+      terraform-minor-and-patch:
+        update-types: ["minor", "patch"]
+    cooldown:
+      default-days: 7
+
+  # The pinned workflow linters (.github/workflow-lint/requirements.txt).
+  - package-ecosystem: "pip"
+    directory: "/.github/workflow-lint"
+    schedule:
+      interval: "monthly"
+    groups:
+      workflow-linters:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7

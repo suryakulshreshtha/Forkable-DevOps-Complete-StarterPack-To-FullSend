@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# One link check at a time; a manual run queues behind the weekly one.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   links:
     runs-on: ubuntu-24.04
